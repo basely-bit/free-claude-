@@ -18,11 +18,18 @@ function size(){ W = c.width = Math.min(innerWidth, 900); H = c.height = innerHe
 addEventListener("resize", size); size();
 
 let playing = false, over = false, player = 0, speed = 0, dist = 0, last = 0;
-let cars = [], trees = [], keys = {}, touch = 0, nextCar = 1;
+let cars = [], trees = [], keys = {}, touch = 0, nextCar = 1, bend = 0, audio, engine, volume;
 let best = 0; try { best = +localStorage.getItem("racerBest") || 0; } catch(e) {}
 for (let i = 0; i < 24; i++) trees.push({ z: i / 24, side: i % 2 ? 1 : -1, off: 1.35 + Math.random() * 0.9 });
 
-function start(){ playing = true; over = false; player = 0; speed = 0.25; dist = 0; cars = []; nextCar = 1; }
+function sound(){
+  if (audio) { audio.resume(); return; }
+  try {
+    audio = new AudioContext(); engine = audio.createOscillator(); volume = audio.createGain();
+    engine.type = "sawtooth"; volume.gain.value = 0; engine.connect(volume); volume.connect(audio.destination); engine.start();
+  } catch(e) { audio = null; }
+}
+function start(){ sound(); playing = true; over = false; player = 0; speed = 0.25; dist = 0; cars = []; nextCar = 1; }
 addEventListener("keydown", e => { keys[e.key] = true; if (!playing && (e.key === " " || e.key === "Enter")) start(); });
 addEventListener("keyup", e => keys[e.key] = false);
 c.addEventListener("pointerdown", e => { if (!playing) start(); touch = e.clientX < innerWidth / 2 ? -1 : 1; });
@@ -30,16 +37,20 @@ addEventListener("pointerup", () => touch = 0);
 addEventListener("pointercancel", () => touch = 0);
 
 // z: 0 = far away, 1 = at your car
-function view(z){ const p = z * z; return { y: horizon + (H - horizon) * p, half: W * (0.03 + 0.55 * p), s: 0.06 + 0.94 * p }; }
+function view(z){ const p = z * z; return { y: horizon + (H - horizon) * p, mid: W / 2 + bend * W * 0.3 * (1 - z) * (1 - z), half: W * (0.03 + 0.55 * p), s: 0.06 + 0.94 * p }; }
 
 function poly(color, pts){ x.fillStyle = color; x.beginPath(); pts.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.fill(); }
 function circle(color, cx, cy, r){ x.fillStyle = color; x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fill(); }
 function box(color, bx, by, bw, bh, r){ x.fillStyle = color; x.beginPath(); x.roundRect(bx, by, bw, bh, r); x.fill(); }
 
-function tree(cx, y, s){
+function tree(cx, y, s, pine){
   const h = Math.min(W, H) * 0.42 * s;
   x.fillStyle = "rgba(0,0,0,.25)"; x.beginPath(); x.ellipse(cx, y, h * 0.3, h * 0.06, 0, 0, 7); x.fill();
   box("#6b4226", cx - h * 0.05, y - h * 0.4, h * 0.1, h * 0.4, 2);
+  if (pine) {
+    ["#1b4d2a", "#236335", "#2c7a40"].forEach((g, i) => poly(g, [[cx - h * (0.3 - i * 0.06), y - h * (0.25 + i * 0.22)], [cx, y - h * (0.65 + i * 0.22)], [cx + h * (0.3 - i * 0.06), y - h * (0.25 + i * 0.22)]]));
+    return;
+  }
   circle("#1f5c2b", cx, y - h * 0.55, h * 0.28);
   circle("#2e7d32", cx - h * 0.16, y - h * 0.48, h * 0.2);
   circle("#388e3c", cx + h * 0.15, y - h * 0.5, h * 0.21);
@@ -54,15 +65,24 @@ function car(cx, y, w, color){
   poly(color, [[cx - w * 0.36, y - h * 0.6], [cx - w * 0.24, y - h], [cx + w * 0.24, y - h], [cx + w * 0.36, y - h * 0.6]]);
   poly("#9fd3ef", [[cx - w * 0.29, y - h * 0.62], [cx - w * 0.2, y - h * 0.92], [cx + w * 0.2, y - h * 0.92], [cx + w * 0.29, y - h * 0.62]]);
   box(color, cx - w * 0.5, y - h * 0.63, w, h * 0.45, w * 0.1);
+  const shine = x.createLinearGradient(0, y - h * 0.63, 0, y - h * 0.18);
+  shine.addColorStop(0, "rgba(255,255,255,.45)"); shine.addColorStop(0.4, "rgba(255,255,255,0)"); shine.addColorStop(1, "rgba(0,0,0,.45)");
+  box(shine, cx - w * 0.5, y - h * 0.63, w, h * 0.45, w * 0.1);
+  box("#222", cx - w * 0.4, y - h * 0.24, w * 0.8, h * 0.08, w * 0.02);
+  circle("#aaa", cx - w * 0.2, y - h * 0.2, w * 0.025);
+  circle("#aaa", cx + w * 0.2, y - h * 0.2, w * 0.025);
   box("#ff3b30", cx - w * 0.43, y - h * 0.52, w * 0.18, h * 0.12, w * 0.02);
   box("#ff3b30", cx + w * 0.25, y - h * 0.52, w * 0.18, h * 0.12, w * 0.02);
   box("#eee", cx - w * 0.12, y - h * 0.4, w * 0.24, h * 0.12, w * 0.02);
 }
 
 function update(dt){
-  speed = Math.min(0.75, speed + dt * 0.008);
+  const gas = keys.ArrowUp || keys.w, brake = keys.ArrowDown || keys.s;
+  speed += dt * (gas ? 0.15 : brake ? -0.4 : (0.35 - speed) * 0.3);
+  speed = Math.max(0.15, Math.min(0.8, speed));
+  bend = Math.sin(dist * 0.9);
   const dir = (keys.ArrowRight || keys.d ? 1 : 0) - (keys.ArrowLeft || keys.a ? 1 : 0) || touch;
-  player = Math.max(-0.85, Math.min(0.85, player + dir * dt * 1.6));
+  player = Math.max(-0.85, Math.min(0.85, player + (dir * 1.6 - bend * speed * 0.5) * dt));
   dist += speed * dt;
   trees.forEach(t => { t.z += speed * dt; if (t.z > 1.15) t.z -= 1.15; });
   nextCar -= dt * speed * 3;
@@ -85,33 +105,41 @@ function draw(){
   x.fillStyle = sky; x.fillRect(0, 0, W, horizon);
   circle("#fff3b0", W * 0.8, horizon * 0.35, 30);
   poly("#7d93ad", [[0, horizon], [W * 0.2, horizon * 0.65], [W * 0.4, horizon], [W * 0.65, horizon * 0.55], [W, horizon]]);
-  x.fillStyle = "#4e9a3f"; x.fillRect(0, horizon, W, H - horizon);
+  for (let i = 0; i < 4; i++) {
+    const cx = (i * W * 0.31 + 60 - bend * 20 + W) % W, cy = horizon * (0.2 + (i % 2) * 0.18);
+    circle("rgba(255,255,255,.85)", cx, cy, 20); circle("rgba(255,255,255,.85)", cx + 24, cy - 8, 26); circle("rgba(255,255,255,.85)", cx + 52, cy, 18);
+  }
+  const grass = x.createLinearGradient(0, horizon, 0, H);
+  grass.addColorStop(0, "#8fbf6a"); grass.addColorStop(1, "#356b25");
+  x.fillStyle = grass; x.fillRect(0, horizon, W, H - horizon);
   const m = W / 2;
-  poly("#555a60", [[m - W * 0.03, horizon], [m + W * 0.03, horizon], [m + view(1).half, H], [m - view(1).half, H]]);
-  // moving stripes
-  for (let i = 0; i < 14; i++) {
-    const z = ((i / 14) + dist) % 1, a = view(z), b = view(Math.min(1, z + 0.035));
-    [-1, 1].forEach(s => poly(i % 2 ? "#e53935" : "#fff", [[m + s * a.half, a.y], [m + s * a.half * 1.08, a.y], [m + s * b.half * 1.08, b.y], [m + s * b.half, b.y]]));
-    [-0.33, 0.33].forEach(l => poly("#fff", [[m + l * a.half - 3 * a.s, a.y], [m + l * a.half + 3 * a.s, a.y], [m + l * b.half + 3 * b.s, b.y], [m + l * b.half - 3 * b.s, b.y]]));
+  for (let i = 0; i < 40; i++) {
+    const a = view(i / 40), b = view((i + 1) / 40);
+    const even = Math.floor((i / 40 - dist) * 20 + 1000) % 2 === 0;
+    const strip = (color, l, r) => poly(color, [[a.mid + l * a.half, a.y], [a.mid + r * a.half, a.y], [b.mid + r * b.half, b.y + 1], [b.mid + l * b.half, b.y + 1]]);
+    strip(even ? "#55585e" : "#505359", -1, 1);
+    [-1.08, 1].forEach(l => strip(even ? "#d32f2f" : "#eee", l, l + 0.08));
+    if (even) [-0.34, 0.32].forEach(l => strip("#eee", l, l + 0.02));
   }
   const cw = Math.min(W * 0.26, H * 0.24);
-  const things = trees.map(t => ({ z: t.z, go: () => { const v = view(t.z); tree(m + t.side * t.off * v.half, v.y, v.s); } }))
-    .concat(cars.map(o => ({ z: o.z, go: () => { const v = view(o.z); car(m + o.lane * v.half, v.y - 20 * o.z, cw * v.s, o.color); } })))
-    .concat({ z: 0.95, go: () => car(m + player * view(0.95).half, view(0.95).y - 19, cw * 0.92, "#d32f2f") });
+  const things = trees.map(t => ({ z: t.z, go: () => { const v = view(t.z); tree(v.mid + t.side * t.off * v.half, v.y, v.s, t.off > 1.8); } }))
+    .concat(cars.map(o => ({ z: o.z, go: () => { const v = view(o.z); car(v.mid + o.lane * v.half, v.y - 20 * o.z, cw * v.s, o.color); } })))
+    .concat({ z: 0.95, go: () => car(view(0.95).mid + player * view(0.95).half, view(0.95).y - 19, cw * 0.92, "#d32f2f") });
   things.sort((a, b) => a.z - b.z).forEach(t => t.go());
 
   x.textAlign = "left"; x.font = "bold 22px sans-serif"; x.fillStyle = "#fff";
-  box("rgba(0,0,0,.5)", 10, 10, 190, 66, 10);
+  box("rgba(0,0,0,.5)", 10, 10, 190, 94, 10);
   x.fillStyle = "#fff";
   x.fillText("Score: " + Math.floor(dist * 100), 22, 38);
   x.fillText("Best: " + best, 22, 66);
+  x.fillText("Speed: " + Math.floor(speed * 250) + " km/h", 22, 94);
   if (!playing) {
     box("rgba(0,0,0,.7)", m - 160, H * 0.2, 320, 150, 14);
     x.textAlign = "center"; x.fillStyle = "#fff"; x.font = "bold 30px sans-serif";
     x.fillText(over ? "CRASH!" : "Road Trip Racer", m, H * 0.2 + 45);
     x.font = "18px sans-serif";
     x.fillText("Tap or press Space to " + (over ? "retry" : "start"), m, H * 0.2 + 90);
-    x.fillText("Steer: arrows or tap left / right", m, H * 0.2 + 122);
+    x.fillText("Arrows: steer, gas, brake", m, H * 0.2 + 122);
   }
 }
 
@@ -119,6 +147,7 @@ function loop(t){
   const dt = Math.min(0.05, (t - last) / 1000); last = t;
   if (playing) update(dt);
   draw();
+  if (audio) { engine.frequency.value = 40 + speed * 130; volume.gain.value = playing ? 0.04 : 0; }
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
