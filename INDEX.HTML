@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Click Counter</title>
+  <style>
+    body { font-family: sans-serif; text-align: center; margin-top: 80px; }
+    button { font-size: 24px; padding: 16px 32px; margin: 8px; }
+    #score { font-size: 72px; }
+  </style>
+</head>
+<body>
+  <h1>Click Counter</h1>
+  <div id="score">0</div>
+  <button onclick="add()">Click me!</button>
+  <button onclick="reset()">Reset</button>
+
+  <script>
+    let score = 0;
+    function add() {
+      score = score + 1;
+      document.getElementById("score").textContent = score;
+    }
+    function reset() {
+      score = 0;
+      document.getElementById("score").textContent = score;
+    }
+  </script>
+</body>
+</html>
