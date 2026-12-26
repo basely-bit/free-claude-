@@ -154,3 +154,63 @@ requestAnimationFrame(loop);
 </script>
 </body>
 </html>
+<script>
+// Version 3: suspension and reflections
+(() => {
+  let bounce = 0, velocity = 0, roll = 0, before = performance.now();
+
+  function body(cx, y, w, color, lift, lean){
+    const h = w * 0.62;
+    x.save();
+    x.translate(cx, y - h * 0.4 + lift); x.rotate(lean); x.translate(-cx, -(y - h * 0.4));
+    poly(color, [[cx - w * 0.36, y - h * 0.6], [cx - w * 0.24, y - h], [cx + w * 0.24, y - h], [cx + w * 0.36, y - h * 0.6]]);
+    const glass = [[cx - w * 0.29, y - h * 0.62], [cx - w * 0.2, y - h * 0.92], [cx + w * 0.2, y - h * 0.92], [cx + w * 0.29, y - h * 0.62]];
+    poly("#5b8fb5", glass);
+    x.save(); x.clip();
+    const slide = ((performance.now() * speed * 0.3) % (w || 1)) - w / 2;
+    poly("rgba(255,255,255,.45)", [[cx + slide, y - h], [cx + slide + w * 0.1, y - h], [cx + slide - w * 0.05, y - h * 0.55], [cx + slide - w * 0.15, y - h * 0.55]]);
+    x.restore();
+    box(color, cx - w * 0.5, y - h * 0.63, w, h * 0.45, w * 0.1);
+    const shine = x.createLinearGradient(0, y - h * 0.63, 0, y - h * 0.18);
+    shine.addColorStop(0, "rgba(207,233,255,.8)"); shine.addColorStop(0.35, "rgba(255,255,255,.05)");
+    shine.addColorStop(0.6, "rgba(0,0,0,.2)"); shine.addColorStop(1, "rgba(80,150,60,.5)");
+    box(shine, cx - w * 0.5, y - h * 0.63, w, h * 0.45, w * 0.1);
+    box("#ff3b30", cx - w * 0.43, y - h * 0.52, w * 0.18, h * 0.12, w * 0.02);
+    box("#ff3b30", cx + w * 0.25, y - h * 0.52, w * 0.18, h * 0.12, w * 0.02);
+    box("#eee", cx - w * 0.12, y - h * 0.4, w * 0.24, h * 0.12, w * 0.02);
+    x.restore();
+  }
+
+  car = function(cx, y, w, color){
+    const h = w * 0.62, now = performance.now();
+    let lift, lean = 0;
+    if (color === "#d32f2f") { // your car: real spring physics
+      const dt = Math.min(0.03, (now - before) / 1000); before = now;
+      if (playing && Math.random() < speed * dt * 12) velocity += (Math.random() - 0.3) * 0.5;
+      velocity += (-180 * bounce - 9 * velocity) * dt;
+      bounce += velocity * dt;
+      const turn = playing ? (keys.ArrowRight || keys.d ? 1 : 0) - (keys.ArrowLeft || keys.a ? 1 : 0) || touch : 0;
+      roll += (-turn * 0.08 - roll) * Math.min(1, dt * 8);
+      lift = bounce * h; lean = roll;
+    } else {
+      lift = playing ? Math.sin(now / 70 + cx / 40) * h * 0.02 : 0;
+    }
+    // reflection on a wet road
+    x.save();
+    x.globalAlpha = 0.25; x.translate(0, y * 2); x.scale(1, -1);
+    body(cx, y, w, color, lift, lean);
+    x.restore();
+    x.fillStyle = "rgba(0,0,0,.35)"; x.beginPath(); x.ellipse(cx, y, w * 0.6, h * 0.14, 0, 0, 7); x.fill();
+    box("#111", cx - w * 0.5, y - h * 0.3, w * 0.2, h * 0.3, w * 0.04);
+    box("#111", cx + w * 0.3, y - h * 0.3, w * 0.2, h * 0.3, w * 0.04);
+    body(cx, y, w, color, lift, lean);
+  };
+
+  const oldDraw = draw;
+  draw = function(){
+    oldDraw();
+    x.textAlign = "right"; x.font = "bold 16px sans-serif"; x.fillStyle = "#fff";
+    x.fillText("Version 3", W - 12, H - 12);
+  };
+})();
+</script>
