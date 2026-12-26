@@ -88,4 +88,149 @@ function makeCar(color, reflect){
     body.add(new THREE.Mesh(g, material));
   }
   shape([[-1.9, 0.52], [1.9, 0.52], [1.95, 0.8], [1.2, 1], [-1.3, 1.05], [-1.9, 0.95]], 1.64, paint);
-  shape([[-1.2, 1.05], [0.9, 1.02], [0.3, 1.55], [-0.7,
+  shape([[-1.2, 1.05], [0.9, 1.02], [0.3, 1.55], [-0.7, 1.58]], 1.4, glass);
+  box(1.2, 0.08, 0.9, paint, 0, 1.64, 0.2, body);
+  [-0.55, 0.55].forEach(x => {
+    box(0.4, 0.15, 0.05, mat(0xff2222, { emissive: 0xaa0000 }), x, 0.8, 1.98, body);
+    box(0.4, 0.15, 0.05, mat(0xffffee, { emissive: 0x999977 }), x, 0.75, -2.02, body);
+  });
+  box(0.5, 0.18, 0.05, mat(0xeeeeee), 0, 0.6, 2, body);
+  car.wheels = [];
+  [-0.9, 0.9].forEach(x => [-1.25, 1.25].forEach(z => {
+    const wheel = new THREE.Group();
+    const tyre = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.3, 20), mat(0x111111));
+    tyre.rotation.z = Math.PI / 2; wheel.add(tyre);
+    box(0.32, 0.5, 0.1, mat(0xcccccc, { metalness: 0.8 }), 0, 0, 0, wheel);
+    wheel.position.set(x, 0.42, z); car.add(wheel); car.wheels.push(wheel);
+  }));
+  car.add(body); car.body = body; scene.add(car); return car;
+}
+
+const me = makeCar(0xd32f2f, cubeTarget.texture);
+let traffic = [], playing = false, speed = 0, score = 0, timer = 0, bounce = 0, velocity = 0;
+let best = 0; try { best = +localStorage.getItem("cityBest") || 0; } catch(e) {}
+const keys = {}, msg = document.getElementById("msg"), hud = document.getElementById("hud");
+let touch = 0, audio, engine;
+
+function start(){
+  traffic.forEach(c => scene.remove(c)); traffic = [];
+  playing = true; speed = 20; score = 0; timer = 0; me.position.x = 0; msg.style.display = "none";
+  if (!audio) try {
+    audio = new AudioContext(); engine = audio.createOscillator();
+    const volume = audio.createGain(); volume.gain.value = 0.03;
+    engine.type = "sawtooth"; engine.connect(volume); volume.connect(audio.destination); engine.start();
+  } catch(e) {}
+  if (audio) audio.resume();
+}
+addEventListener("keydown", e => { keys[e.key] = true; if (!playing && e.key === " ") start(); });
+addEventListener("keyup", e => keys[e.key] = false);
+addEventListener("pointerdown", e => { if (!playing) start(); touch = e.clientX < innerWidth / 2 ? -1 : 1; });
+addEventListener("pointerup", () => touch = 0);
+addEventListener("pointercancel", () => touch = 0);
+
+let last = 0;
+renderer.setAnimationLoop(now => {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (playing) {
+    speed += dt * (keys.ArrowUp ? 12 : keys.ArrowDown ? -30 : (30 - speed) * 0.3);
+    speed = Math.max(10, Math.min(60, speed));
+    const turn = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0) || touch;
+    me.position.x = Math.max(-5, Math.min(5, me.position.x + turn * 8 * dt));
+    score += speed * dt;
+
+    // suspension
+    if (Math.random() < speed * dt * 0.2) velocity += (Math.random() - 0.3) * 0.7;
+    velocity += (-180 * bounce - 9 * velocity) * dt; bounce += velocity * dt;
+    me.body.position.y = bounce;
+    me.body.rotation.z += (-turn * 0.05 - me.body.rotation.z) * dt * 8;
+    me.wheels.forEach(w => w.rotation.x -= speed * dt / 0.42);
+
+    moving.forEach(o => { o.position.z += speed * dt; if (o.position.z > 15) o.position.z -= 240; });
+
+    timer -= speed * dt;
+    if (timer <= 0) {
+      const colors = [0x1e88e5, 0xfdd835, 0x8e24aa, 0xeeeeee, 0x222222, 0x43a047];
+      const car = makeCar(colors[Math.floor(Math.random() * colors.length)]);
+      car.position.set([-4, 0, 4][Math.floor(Math.random() * 3)], 0, -180);
+      traffic.push(car); timer = 22;
+    }
+    traffic.forEach(c => {
+      c.position.z += speed * 0.7 * dt;
+      c.wheels.forEach(w => w.rotation.x -= speed * 0.3 * dt / 0.42);
+      // crash only when the cars really touch
+      if (Math.abs(c.position.x - me.position.x) < 2.05 && Math.abs(c.position.z - me.position.z) < 4) {
+        playing = false; best = Math.max(best, Math.floor(score));
+        try { localStorage.setItem("cityBest", best); } catch(e) {}
+        msg.innerHTML = "CRASH!<br>Press Space or tap to retry"; msg.style.display = "block";
+      }
+    });
+    traffic = traffic.filter(c => { if (c.position.z < 15) return true; scene.remove(c); return false; });
+  }
+  if (engine) engine.frequency.value = playing ? 40 + speed * 2 : 0;
+  hud.innerHTML = "Score: " + Math.floor(score) + "<br>Best: " + best + "<br>Speed: " + (playing ? Math.floor(speed * 3.6) : 0) + " km/h";
+
+  camera.position.set(me.position.x * 0.7, 4, 8);
+  camera.lookAt(me.position.x * 0.8, 1, -6);
+  me.visible = false;
+  cubeCamera.position.set(me.position.x, 1.2, 0);
+  cubeCamera.update(renderer, scene);
+  cubeTarget.texture.needsPMREMUpdate = true;
+  me.visible = true;
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
+<script type="module">
+// Parallax add-on: skyline layers, moving clouds, camera sway
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
+
+function picture(w, h, paint){
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  paint(c.getContext("2d"));
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function skyline(color, tallest){
+  return picture(1024, 256, g => {
+    g.fillStyle = color;
+    for (let x = 0; x < 1024; x += 34) {
+      const h = 40 + Math.random() * tallest;
+      g.fillRect(x, 256 - h, 30, h); g.fillRect(x + 13, 242 - h, 4, 14);
+    }
+  });
+}
+function layer(texture, z, height, follow){
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(420, height),
+    new THREE.MeshBasicMaterial({ map: texture, transparent: true, fog: false }));
+  m.position.set(0, height / 2, z); m.userData.follow = follow; return m;
+}
+const layers = [layer(skyline("#8aa9c9", 200), -300, 90, 0.9), layer(skyline("#6b87a8", 130), -250, 60, 0.6)];
+
+const puff = picture(256, 128, g => {
+  g.fillStyle = "rgba(255,255,255,.9)";
+  [[70, 80, 36], [120, 60, 48], [175, 78, 38]].forEach(([x, y, r]) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); });
+});
+const clouds = [];
+for (let i = 0; i < 9; i++) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puff, fog: false }));
+  s.scale.set(40, 20, 1); s.position.set(i * 40 - 160, 45 + (i % 3) * 14, -240 - (i % 3) * 20); clouds.push(s);
+}
+
+const sceneUpdate = THREE.Scene.prototype.updateMatrixWorld;
+THREE.Scene.prototype.updateMatrixWorld = function(force){
+  if (!this.userData.parallax) { this.userData.parallax = true; this.add(...layers, ...clouds); }
+  const t = performance.now() / 1000;
+  clouds.forEach((s, i) => s.position.x = ((i * 40 + t * (2 + i % 3)) % 360) - 180);
+  sceneUpdate.call(this, force);
+};
+const cameraUpdate = THREE.PerspectiveCamera.prototype.updateMatrixWorld;
+THREE.PerspectiveCamera.prototype.updateMatrixWorld = function(force){
+  if (this.fov > 0) { // your view only
+    const t = performance.now() / 1000;
+    layers.forEach(l => l.position.x = this.position.x * l.userData.follow);
+    this.position.y = 4 + Math.sin(t * 2.2) * 0.06;
+    this.rotateZ(Math.sin(t * 1.3) * 0.006 - this.position.x * 0.004);
+  }
+  cameraUpdate.call(this, force);
+};
+</script>
